@@ -142,3 +142,39 @@ class OpencodeBotTurnTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpencodeCustomProviderTest(OpencodeBotTurnTest):
+    """A profile with its own OpenAI-compatible endpoint (a local oMLX server)."""
+
+    PROFILE = {"base_url": "http://studio.test:8000/v1", "provider": "omlx",
+               "key": "keyring:omlx_api_key", "limit": {"context": 400000, "output": 16384},
+               "tiers": {"fast": "omlx/qwen", "standard": "omlx/qwen", "deep": "omlx/qwen"}}
+
+    def test_the_provider_block_and_key_variable_are_written_and_the_catalogue_skipped(self):
+        exe = self.fake([_text("pong"), _step(0.0)])
+        with mock.patch("estate_brain.keys.keyring", lambda name: "k-local" if name == "omlx_api_key" else None), \
+                mock.patch.object(opencode, "probe", lambda url, key, timeout=3.0: None):
+            res = self.run_(exe, Task(prompt="x", tools=ToolPolicy(files=False)),
+                            model="omlx/qwen", profile=self.PROFILE)
+        self.assertEqual((res.ok, res.text), (True, "pong"))
+        env = json.load(open(self.envdump))
+        self.assertEqual(env["ESTATE_BRAIN_OMLX_KEY"], "k-local")
+        prov = json.loads(env["OPENCODE_CONFIG_CONTENT"])["provider"]["omlx"]
+        self.assertEqual(prov["options"], {"baseURL": "http://studio.test:8000/v1",
+                                           "apiKey": "{env:ESTATE_BRAIN_OMLX_KEY}"})
+        self.assertEqual(prov["models"]["qwen"]["limit"], {"context": 400000, "output": 16384})
+        self.assertNotIn("k-local", env["OPENCODE_CONFIG_CONTENT"])
+
+    def test_an_unreachable_endpoint_refuses_before_spawning(self):
+        exe = self.fake([_text("should not run")])
+        with mock.patch("estate_brain.keys.keyring", lambda name: "k-local"):
+            res = self.run_(exe, Task(prompt="x"), model="omlx/qwen",
+                            profile={**self.PROFILE, "base_url": "http://127.0.0.1:9/v1"})
+        self.assertTrue(res.error.startswith("unreachable: http://127.0.0.1:9/v1"))
+        self.assertFalse(os.path.exists(self.envdump))
+
+    def test_a_profile_without_base_url_still_uses_the_catalogue(self):
+        self.assertIsNone(opencode.custom_provider("openai/gpt-6.1-sol", {"key": "keyring:x"}))
+        self.assertIsNone(opencode.custom_provider("openai/x", {**self.PROFILE}))   # other provider
+        self.assertEqual(opencode.custom_provider("omlx/qwen", self.PROFILE), "omlx")

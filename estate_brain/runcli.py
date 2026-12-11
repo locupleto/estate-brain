@@ -19,6 +19,8 @@ object; every key is optional except `workdir`:
     mcp_config        where the allowed servers come from (default: workdir/.mcp.json)
     agents_file       Claude Code --agents JSON (subagents)
     debug_file        claude-code: the CLI's debug log
+    local_only        run only on a profile with its own endpoint (base_url);
+                      no cloud model, not even as a fallback (default false)
 
 `run` prints the reply text on stdout. Exit codes, the caller's contract:
 
@@ -27,6 +29,8 @@ object; every key is optional except `workdir`:
     3   the task's own timeout
     4   the spend ceiling stopped the turn
     5   transient provider trouble (overloaded, 529, 503): worth a retry
+    6   offline: a local-only task's endpoint is unreachable, or it resolved
+        to a cloud profile and was refused; NO cloud model was called
     64  the spec or the fence was refused; NO model was called
     143 stopped by SIGTERM (the caller's watchdog); the engine is killed with it
 
@@ -47,7 +51,7 @@ from pathlib import Path
 from .claude_rules import PolicyError, load_rules, policy_from, roundtrip_problems
 from .task import Task, ToolPolicy
 
-OK, ERROR, TIMEOUT, BUDGET, TRANSIENT, REFUSED, STOPPED = 0, 1, 3, 4, 5, 64, 143
+OK, ERROR, TIMEOUT, BUDGET, TRANSIENT, OFFLINE, REFUSED, STOPPED = 0, 1, 3, 4, 5, 6, 64, 143
 _TRANSIENT = re.compile(r"overloaded|API Error: 5(29|03)|\"?status\"?:? *529|Error: 503|529 |503 Service", re.I)
 _NO_LIMIT = 7 * 24 * 3600.0
 
@@ -72,7 +76,7 @@ def task_from(spec: dict, prompt: str) -> Task:
         tools = policy_from(rules, mcp, agents)
     known = {"workdir", "app", "role", "model", "tier", "effort", "budget_usd", "timeout_s",
              "persist", "workspace_config", "permissions_file", "project_dir", "mcp_config",
-             "agents_file", "debug_file"}
+             "agents_file", "debug_file", "local_only"}
     extra = set(spec) - known
     if extra:
         raise PolicyError(f"spec: unknown keys {sorted(extra)}")
@@ -84,6 +88,7 @@ def task_from(spec: dict, prompt: str) -> Task:
         timeout_s=float(spec.get("timeout_s") or _NO_LIMIT),
         persist=spec.get("persist", True), workspace_config=spec.get("workspace_config", True),
         app=spec.get("app", ""), role=spec.get("role", ""),
+        local_only=bool(spec.get("local_only", False)),
         engine_opts={"claude-code": {"debug_file": spec["debug_file"]}} if spec.get("debug_file") else {},
     )
 
@@ -94,6 +99,8 @@ def classify(res) -> int:
     blob = f"{res.text}\n{res.raw_tail}"
     if res.error == "timeout":
         return TIMEOUT
+    if res.error.startswith(("unreachable:", "local-only:")):
+        return OFFLINE
     if "budget" in res.error or re.search(r"Exceeded USD budget", blob, re.I):
         return BUDGET
     if _TRANSIENT.search(blob):

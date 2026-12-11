@@ -16,7 +16,7 @@ import re
 
 from .task import Result, Task, ToolCall, ToolPolicy
 
-__version__ = "0.1.15"
+__version__ = "0.1.16"
 
 
 # Failures worth one more try on a fallback profile: the provider or the
@@ -60,6 +60,12 @@ def run(task: Task, engine: str | None = None, model: str | None = None,
     from .ledger import record
     from .resolve import _usable, resolve_full
     r = resolve_full(task, engine, model)
+    if task.local_only and not _is_local(r):
+        res = Result(engine=r.engine, model=r.model or "",
+                     error=f"local-only: profile {r.profile or r.engine!r} has no local endpoint; refused")
+        if ledger:
+            record(_with_tier(task, r), res, r)
+        return res
     res = _run_one(task, r)
     if ledger:
         record(_with_tier(task, r), res, r)
@@ -68,6 +74,8 @@ def run(task: Task, engine: str | None = None, model: str | None = None,
             break
         if not _usable(fb.engine, False, task):
             continue                      # e.g. a tool task cannot run on the messages engine
+        if task.local_only and not _is_local(fb):
+            continue                      # a local-only task never falls back to a cloud model
         first_error = res.error
         res = _run_one(task, fb)
         if ledger:
@@ -75,6 +83,12 @@ def run(task: Task, engine: str | None = None, model: str | None = None,
         if not res.ok:
             res.error = f"{res.error} (fallback {fb.profile}, after: {first_error})"[:400]
     return res
+
+
+def _is_local(r) -> bool:
+    """A resolution that sends the call to its own endpoint (a profile with
+    `base_url`), not to a cloud provider."""
+    return bool(r.spec and r.spec.get("base_url"))
 
 
 def _engine_kw(r) -> dict:

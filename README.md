@@ -15,6 +15,8 @@ Claude: Photo-OCR and the Scriptorium (2026-11-01), then the Bastion,
 Observatory, Academy, the speech fast brain and (v0.1.6, `brain run`) the bot wrapper.
 Phase 3 (v0.1.7): the central registry. Phase 4 (v0.1.8): the `messages`
 engine, a model's HTTP API called directly; (v0.1.12) the fallback chain.
+(v0.1.16) the `opencode` engine on a profile's own OpenAI-compatible
+endpoint (a local model server), and local-only tasks.
 
 Apps pin it by tag, like excalicore:
 
@@ -53,7 +55,7 @@ same as before.
 | Engine | What it drives | Auth |
 |---|---|---|
 | `claude-code` | the `claude` CLI, stripped of user settings | subscription login (API keys are removed from its env) |
-| `opencode` | `opencode run`, fully isolated per run; the model catalogue is the engine's daily copy of models.dev (`~/.estate-brain/opencode-models.json`); `budget_usd` is enforced per step; with `persist` the event stream is kept as the transcript (`~/.estate-brain/opencode-sessions/`) | the profile's `keyring:` key, set as the provider's own variable; else the provider keys in the environment |
+| `opencode` | `opencode run`, fully isolated per run; with `base_url`, the profile's own OpenAI-compatible endpoint (below); the model catalogue is the engine's daily copy of models.dev (`~/.estate-brain/opencode-models.json`); `budget_usd` is enforced per step; with `persist` the event stream is kept as the transcript (`~/.estate-brain/opencode-sessions/`) | the profile's `keyring:` key, set as the provider's own variable; else the provider keys in the environment |
 | `claude-code` + `key` | the same CLI on a metered key (the fallback `claude-api-cli`): the profile's `keyring:` key is put in its env, on purpose | the Console key |
 | `messages` | a model's HTTP API: Anthropic Messages, or OpenAI-compatible `/chat/completions` (OpenAI, Gemini, xAI, Perplexity, OpenRouter, Ollama, LM Studio, mlx-lm) | the profile's `keyring:<name>` from the estate keyring next to the registry, else the provider's usual environment variable; none for a local `base_url` |
 
@@ -78,6 +80,21 @@ ceiling, a refusal or a bad request. A fallback that cannot run the task
 (the `messages` engine and a tool task) is skipped. Each attempt is its own
 ledger line; the fallback's has `source: "fallback"`. Only `run()` falls
 back: a stream has already been read by its caller.
+
+### Local endpoints and local-only tasks (v0.1.16)
+
+An `opencode` profile with `base_url` (and optionally `provider`, `key`,
+`limit = { context, output }`) runs on that OpenAI-compatible endpoint, for
+example a local MLX server: the engine writes the provider block into the
+run's config, passes the key through a variable the block reads, skips the
+models.dev check, and probes `<base_url>/models` first (3 s) so an
+unreachable server fails at once (`unreachable: ...`) instead of after
+OpenCode's own retries.
+
+`Task.local_only` (spec key `local_only`) keeps a task off cloud models
+entirely: a resolution without `base_url` is refused unrun (`local-only:
+...`) and cloud fallbacks are skipped. `brain run` exits **6** (offline) for
+both, so a caller can say "offline" instead of "error".
 
 ## Use
 

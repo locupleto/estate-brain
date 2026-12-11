@@ -24,6 +24,9 @@ What a bot turn needs beyond that (2026-11-01):
 - `persist` keeps the run's event stream as its transcript, under
   ~/.estate-brain/opencode-sessions/<day>/<session>.jsonl;
 - a subagent's `tier` picks its model from the profile's tiers.
+- a profile with `base_url` serves its own OpenAI-compatible provider (a
+  local oMLX server): the provider block is written into the config, the
+  key passed through a variable it reads, and the catalogue check skipped.
 Not carried over: the workspace's Claude Code hooks (telemetry only today),
 its Claude Code skills, and `effort`.
 """
@@ -35,6 +38,7 @@ import os
 import shutil
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 from ..proc import Run, find_binary
@@ -135,6 +139,65 @@ def key_env(model: str, profile: dict | None, cat: dict) -> tuple[dict, str | No
     return {n: value for n in names}, None
 
 
+def custom_provider(model: str, profile: dict | None) -> str | None:
+    """The provider id when the profile serves its own OpenAI-compatible
+    endpoint (`base_url`, e.g. a local oMLX server), else None. Such a
+    provider is not in models.dev, so the catalogue check does not apply."""
+    if not profile or not profile.get("base_url"):
+        return None
+    prov = model.partition("/")[0]
+    want = profile.get("provider")
+    return prov if (not want or want == prov) else None
+
+
+def _key_var(prov: str) -> str:
+    return "ESTATE_BRAIN_" + "".join(c if c.isalnum() else "_" for c in prov.upper()) + "_KEY"
+
+
+def custom_key_env(prov: str, profile: dict) -> tuple[dict, str | None]:
+    """The key for a custom provider, in a variable of the engine's own
+    naming that the provider block reads with {env:...}."""
+    if not profile.get("key"):
+        return {}, None
+    from .. import keys
+    value = keys.resolve(profile["key"])
+    if not value:
+        return {}, f"no API key for this profile ({profile['key']})"
+    return {_key_var(prov): value}, None
+
+
+def provider_block(prov: str, profile: dict, models: list[str]) -> dict:
+    """OpenCode's `provider` entry for a custom OpenAI-compatible endpoint,
+    naming every model of that provider the run may use."""
+    opts: dict = {"baseURL": profile["base_url"]}
+    if profile.get("key"):
+        opts["apiKey"] = "{env:" + _key_var(prov) + "}"
+    lim = profile.get("limit") or {}
+    entries = {}
+    for m in models:
+        p, _, mid = m.partition("/")
+        if p == prov and mid:
+            entries[mid] = {"name": mid, **({"limit": dict(lim)} if lim else {})}
+    return {prov: {"npm": "@ai-sdk/openai-compatible", "name": prov,
+                   "options": opts, "models": entries}}
+
+
+def probe(base_url: str, key: str | None, timeout: float = 3.0) -> str | None:
+    """Why a custom endpoint cannot be reached, or None. OpenCode itself
+    retries a refused connection for about 90 s, so an offline server is
+    found here first and the turn ends before acting."""
+    req = urllib.request.Request(base_url.rstrip("/") + "/models",
+                                 headers={"Authorization": f"Bearer {key}"} if key else {})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            r.read(1)
+        return None
+    except urllib.error.HTTPError as e:
+        return None if e.code < 500 else f"unreachable: {base_url} answered {e.code}"
+    except Exception as e:      # refused, timeout, DNS
+        return f"unreachable: {base_url} ({getattr(e, 'reason', e)})"
+
+
 def refuse(task: Task) -> str | None:
     """Why this engine cannot run `task` faithfully, or None. A spend
     ceiling is enforced (per step), hooks are telemetry, so nothing in a bot
@@ -156,7 +219,8 @@ def _patterns(path: str, workdir: str) -> list[str]:
     return out
 
 
-def config_for(task: Task, model: str, tiers: dict | None = None) -> dict:
+def config_for(task: Task, model: str, tiers: dict | None = None,
+               provider: dict | None = None) -> dict:
     t = task.tools
     perm: dict = {"*": "deny"}
     if t.files:
@@ -214,11 +278,14 @@ def config_for(task: Task, model: str, tiers: dict | None = None) -> dict:
             agents[n]["model"] = sub_model
     if agents:
         cfg["agent"] = agents
+    if provider:
+        cfg["provider"] = provider
     return cfg
 
 
 def env_for(task: Task, model: str, home: str, catalogue: str | None = None,
-            extra: dict | None = None, tiers: dict | None = None) -> dict:
+            extra: dict | None = None, tiers: dict | None = None,
+            provider: dict | None = None) -> dict:
     env = dict(os.environ)
     for sub in ("config", "data", "state", "cache"):
         os.makedirs(os.path.join(home, sub), exist_ok=True)
@@ -226,7 +293,7 @@ def env_for(task: Task, model: str, home: str, catalogue: str | None = None,
                 "XDG_DATA_HOME": os.path.join(home, "data"),
                 "XDG_STATE_HOME": os.path.join(home, "state"),
                 "XDG_CACHE_HOME": os.path.join(home, "cache"),
-                "OPENCODE_CONFIG_CONTENT": json.dumps(config_for(task, model, tiers))})
+                "OPENCODE_CONFIG_CONTENT": json.dumps(config_for(task, model, tiers, provider))})
     env.update(extra or {})
     for f in _ISOLATION_FLAGS:
         env[f] = "1"
@@ -337,12 +404,21 @@ def run(task: Task, model: str | None = None, profile: dict | None = None) -> Re
     if not exe:
         return Result(engine=NAME, model=model, error="opencode binary not found")
     catalogue = catalogue_path()
-    cat = _catalogue(catalogue)
-    why = check_model(model, cat)
-    keyvars, why_key = key_env(model, profile, cat)
+    prov = custom_provider(model, profile)
+    block = None
+    if prov:
+        keyvars, why_key = custom_key_env(prov, profile)
+        why = None if why_key else probe(profile["base_url"], next(iter(keyvars.values()), None))
+        tier_models = list(((profile or {}).get("tiers") or {}).values())
+        block = provider_block(prov, profile, [model] + tier_models)
+    else:
+        cat = _catalogue(catalogue)
+        why = check_model(model, cat)
+        keyvars, why_key = key_env(model, profile, cat)
     if why or why_key:
         return Result(engine=NAME, model=model, error=why or why_key)
-    env_kw = {"catalogue": catalogue, "extra": keyvars, "tiers": (profile or {}).get("tiers")}
+    env_kw = {"catalogue": catalogue, "extra": keyvars, "tiers": (profile or {}).get("tiers"),
+              "provider": block}
     prompt = task.prompt + (schema_instruction(task.schema) if task.schema else "")
     res = _run_once(task, model, exe, prompt, env_kw)
     if task.schema and res.ok:

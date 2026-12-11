@@ -162,3 +162,61 @@ class MeteredCliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+LOCAL_DOC = {
+    "version": "v10",
+    "profiles": {
+        "claude-sub": {"engine": "claude-code", "tiers": {"fast": "haiku", "standard": "sonnet", "deep": "opus"}},
+        "qwen-local": {"engine": "opencode", "provider": "omlx", "base_url": "http://studio.test:8000/v1",
+                       "tiers": {"fast": "omlx/q", "standard": "omlx/q", "deep": "omlx/q"}},
+    },
+    "defaults": {"profile": "claude-sub", "fallback": ["claude-sub"]},
+    "assign": {"bots.LOCAL": {"profile": "qwen-local"}},
+}
+
+
+class LocalOnlyTest(unittest.TestCase):
+    """A local-only task never reaches a cloud model, not even as a fallback."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.env = mock.patch.dict(os.environ, {"BRAIN_LEDGER": os.path.join(self.tmp, "l.jsonl")})
+        self.env.start()
+        self.reg = mock.patch.object(registry, "current", lambda environ=None: (LOCAL_DOC, "live"))
+        self.reg.start()
+
+    def tearDown(self):
+        self.reg.stop()
+        self.env.stop()
+
+    def _run(self, role, oc_results):
+        cc = _Fake("claude-code", [{"text": "cloud"}] * 3)
+        oc = _Fake("opencode", oc_results)
+        with mock.patch.dict(engines.ENGINES, {"claude-code": cc, "opencode": oc,
+                                               "messages": engines.ENGINES["messages"]}, clear=True):
+            res = estate_brain.run(Task(prompt="x", app="bots", role=role, local_only=True))
+        return res, cc, oc
+
+    def test_an_offline_local_profile_does_not_fall_back_to_the_cloud(self):
+        res, cc, oc = self._run("LOCAL", [{"error": "unreachable: http://studio.test:8000/v1 (refused)"}])
+        self.assertEqual(len(oc.calls), 1)
+        self.assertEqual(cc.calls, [])
+        from estate_brain.runcli import OFFLINE, classify
+        self.assertEqual(classify(res), OFFLINE)
+
+    def test_a_local_only_task_that_resolves_to_a_cloud_profile_is_refused_unrun(self):
+        res, cc, oc = self._run("SOMEONE_ELSE", [])
+        self.assertTrue(res.error.startswith("local-only:"))
+        self.assertEqual((cc.calls, oc.calls), ([], []))
+
+    def test_the_local_profile_answers(self):
+        res, cc, oc = self._run("LOCAL", [{"text": "hello Boss"}])
+        self.assertEqual((res.ok, res.text, cc.calls), (True, "hello Boss", []))
+
+
+class LocalOnlySpecTest(unittest.TestCase):
+    def test_the_spec_carries_local_only_into_the_task(self):
+        from estate_brain.runcli import task_from
+        self.assertTrue(task_from({"workdir": "/tmp", "local_only": True}, "x").local_only)
+        self.assertFalse(task_from({"workdir": "/tmp"}, "x").local_only)

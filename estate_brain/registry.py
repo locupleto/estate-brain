@@ -154,7 +154,7 @@ def choose(doc: dict, app: str, role: str, tier: str, model: str | None,
             m = model                       # the caller's Claude alias stays with Claude
         else:
             m = tiers.get(t)
-        spec = {k: p[k] for k in ("api", "base_url", "key", "provider", "tiers") if k in p}
+        spec = {k: p[k] for k in ("api", "base_url", "key", "provider", "tiers", "limit") if k in p}
         return Choice(name, p["engine"], m, t, p.get("key"), str(doc.get("version", "")), spec)
     return None
 

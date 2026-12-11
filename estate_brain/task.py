@@ -79,6 +79,9 @@ class Task:
                                            # token ledger and the golden-case capture read them)
     app: str = ""                          # for the resolver and the ledger
     role: str = ""
+    local_only: bool = False               # run only on a profile with its own endpoint
+                                           # (base_url, e.g. a local oMLX server): never a cloud
+                                           # model, not even as a fallback
     on_text: Callable[[str], Any] | None = None  # streaming text deltas (optional)
     # Engine-specific knobs that change no behaviour, only diagnostics, keyed
     # by engine name; an engine ignores the others' (claude-code: debug_file).
