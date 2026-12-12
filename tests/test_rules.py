@@ -57,6 +57,25 @@ class RoundTripTest(unittest.TestCase):
         with self.assertRaises(PolicyError):
             policy_from({"permissions": {"allow": ["Skill(../etc)"]}})
 
+    def test_shell_command_prefixes_translate_and_bare_deny_is_refused(self):
+        rules = {"permissions": {"allow": ["Read", "Glob", "Grep", "Bash(ping -c:*)",
+                                           "Bash(tailscale status:*)", "Bash(nc -z:*)"]}}
+        pol = policy_from(rules)
+        self.assertFalse(pol.shell)
+        self.assertEqual(pol.shell_commands, ["ping -c", "tailscale status", "nc -z"])
+        settings = claude_code.settings_for(Task(prompt="x", tools=pol))
+        self.assertIn("Bash", settings["permissions"]["deny"])
+        self.assertEqual(roundtrip_problems(rules, pol, settings), [])
+        for bad in (["Bash(rm -rf /:*)"], ["Bash(ping; rm:*)"], ["Bash(ping)"]):
+            with self.subTest(bad), self.assertRaises(PolicyError):
+                policy_from({"permissions": {"allow": bad}})
+        with self.assertRaises(PolicyError):
+            policy_from({"permissions": {"allow": ["Bash(ping -c:*)"], "deny": ["Bash"]}})
+
+    def test_claude_code_refuses_a_command_list_it_cannot_enforce(self):
+        res = claude_code.run(Task(prompt="x", tools=ToolPolicy(shell_commands=["ping -c"])))
+        self.assertIn("cannot enforce a shell command list", res.error)
+
     def test_librarian_tool_level_grant(self):
         pol = policy_from(load_rules(FIX / "second-brain__bot_permissions_LIBRARIAN.json", PROJECT), MCP)
         self.assertEqual(pol.mcp_allow, ["ai-search.search_x"])
@@ -86,7 +105,7 @@ class RoundTripTest(unittest.TestCase):
 
     def test_refusals(self):
         bad = [
-            {"allow": ["Bash(ls:*)"]},
+            {"allow": ["Bash(ls -la /tmp)"]},         # a scoped rule that is not a command prefix
             {"allow": ["Read"]},                      # without Glob and Grep
             {"allow": ["WebFetch"]},
             {"allow": ["Edit"]},

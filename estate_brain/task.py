@@ -39,6 +39,10 @@ class ToolPolicy:
     # Named skills only ("Skill(name)" rules): the engine makes exactly these
     # available and no others. Ignored when `skills` allows them all.
     skill_names: list[str] = field(default_factory=list)
+    # Shell limited to these command prefixes ("Bash(<prefix>:*)" rules), e.g.
+    # "ping", "tailscale status", "nc -z". Ignored when `shell` allows all.
+    # An engine that cannot enforce a command list must refuse the task.
+    shell_commands: list[str] = field(default_factory=list)
     # name -> {"description", "prompt", "tier", "effort"?, "web": bool, "mcp": [server, ...]}
     subagents: dict[str, dict] = field(default_factory=dict)
 

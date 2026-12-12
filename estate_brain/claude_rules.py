@@ -39,6 +39,8 @@ def load_rules(path: str | Path, project_dir: str | Path | None = None) -> dict:
     return json.loads(text)
 
 
+# words of plain characters, single spaces: "ping", "tailscale status", "nc -z"
+_COMMAND_PREFIX = re.compile(r"[a-z][a-z0-9._-]*( -?-?[a-z0-9][a-z0-9._-]*)*")
 _SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*(:[a-z0-9][a-z0-9_-]*)?")
 
 
@@ -121,6 +123,13 @@ def policy_from(rules: dict, mcp_config: str | Path | None = None,
             pol.shell = True
         elif rule == "Skill":
             pol.skills = True
+        elif rule.startswith("Bash(") and rule.endswith(")"):
+            inner = rule[5:-1]
+            prefix = inner[:-2] if inner.endswith(":*") else inner[:-2] if inner.endswith(" *") else None
+            if prefix is None or not _COMMAND_PREFIX.fullmatch(prefix):
+                raise PolicyError(f"rule {rule!r}: only command-prefix rules (Bash(cmd:*)) are translated")
+            if prefix not in pol.shell_commands:
+                pol.shell_commands.append(prefix)
         elif rule.startswith("Skill(") and rule.endswith(")"):
             name = rule[6:-1]
             if not _SKILL_NAME.fullmatch(name):
@@ -173,6 +182,10 @@ def policy_from(rules: dict, mcp_config: str | Path | None = None,
         if rule == "Bash":
             if pol.shell:
                 raise PolicyError("Bash is both allowed and denied")
+            if pol.shell_commands:
+                # Claude Code: a bare Bash deny also cancels the scoped allows,
+                # so the document would not mean what it says.
+                raise PolicyError("Bash is denied while Bash(cmd:*) commands are allowed")
         elif rule in _WEB:
             if pol.web:
                 raise PolicyError(f"{rule} is both allowed and denied")

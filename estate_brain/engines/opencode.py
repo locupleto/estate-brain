@@ -31,6 +31,11 @@ What a bot turn needs beyond that (2026-11-01):
   where Claude Code finds them (workspace .claude/skills, then
   ~/.claude/skills), copied into the run's own OpenCode skill directory and
   allowed by name; a name that cannot be found refuses the task (2026-12-12).
+- a shell command list (`Bash(<prefix>:*)` rules, ToolPolicy.shell_commands)
+  becomes OpenCode's own bash patterns: deny all, allow each prefix, then
+  deny any redirect (`*>*`). Verified live 2026-12-12 (OpenCode 2.5.1):
+  chained (`;`), substituted (`$( )`), piped-to-other and redirected
+  commands are refused; the claude-code engine refuses such a task.
 Not carried over: the workspace's Claude Code hooks (telemetry only today),
 skills the fence does not name, and `effort`.
 """
@@ -247,7 +252,18 @@ def config_for(task: Task, model: str, tiers: dict | None = None,
         if not (task.workdir and p.startswith(task.workdir.rstrip("/") + "/")):
             ext[f"{p.rstrip('/')}/**"] = "allow"
     perm["external_directory"] = ext
-    perm["bash"] = "allow" if t.shell else "deny"
+    if t.shell:
+        perm["bash"] = "allow"
+    elif t.shell_commands:
+        bash = {"*": "deny"}
+        for c in t.shell_commands:
+            bash[c] = bash[f"{c} *"] = "allow"
+        # Last match wins: an allowed command may not redirect its output into
+        # a file (dig can fetch text a stranger controls, 2026-12-12 test).
+        bash["*>*"] = "deny"
+        perm["bash"] = bash
+    else:
+        perm["bash"] = "deny"
     perm["webfetch"] = perm["websearch"] = "allow" if t.web else "deny"
     if t.skills:
         perm["skill"] = "allow"

@@ -188,3 +188,15 @@ Claude Code would (`<workdir>/.claude/skills/<name>`, then
 `~/.claude/skills/<name>`), copies it into the run's private OpenCode skill
 directory, and allows exactly those names; every other skill stays denied.
 A name that cannot be found refuses the task rather than running without it.
+
+## Shell command lists (v0.1.19)
+
+`Bash(<prefix>:*)` rules (e.g. `Bash(ping -c:*)`, `Bash(tailscale status:*)`)
+grant only commands that start with those words. The opencode engine
+enforces them with OpenCode's bash patterns: everything denied, each prefix
+allowed, and any command containing `>` denied again (no writing files by
+redirect). Tested live: `;` chains, `$( )`, pipes into an unlisted command
+and redirects are all refused. Claude Code cannot enforce such a list (a
+bare `Bash` deny cancels the scoped allows, and without it every command
+runs), so the claude-code engine refuses the task, and a document that
+both lists commands and denies bare `Bash` is refused as contradictory.

@@ -100,6 +100,10 @@ def settings_for(task: Task) -> dict:
     if t.shell:
         allow.append("Bash")
     else:
+        # Listed for the record only: Claude Code cannot enforce a command list
+        # (a bare Bash deny cancels these allows, and without it every command
+        # runs), so Stream refuses such a task; the deny below keeps it shut.
+        allow += [f"Bash({c}:*)" for c in t.shell_commands]
         deny.append("Bash")
     if not t.web:
         deny += ["WebSearch", "WebFetch"]
@@ -236,6 +240,11 @@ class Stream:
         self._run = None
         self._closed = False
         self._t0 = time.monotonic()
+        if task.tools.shell_commands and not task.tools.shell:
+            self.result.error = ("claude-code cannot enforce a shell command list "
+                                 f"({', '.join(task.tools.shell_commands)}); refused")
+            self._gen = iter(())
+            return
         exe = find_binary("claude", "CLAUDE_BIN", _CANDIDATES)
         if not exe:
             self.result.error = "claude binary not found"

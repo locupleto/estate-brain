@@ -138,6 +138,13 @@ class OpencodeBotTurnTest(unittest.TestCase):
         none = Task(prompt="x", workdir=root, tools=ToolPolicy())
         self.assertEqual(opencode.config_for(none, "openai/gpt-6.1-sol")["permission"]["skill"], "deny")
 
+    def test_a_command_list_allows_only_those_prefixes_and_no_redirects(self):
+        t = Task(prompt="x", tools=ToolPolicy(shell_commands=["ping -c", "dig"]))
+        bash = opencode.config_for(t, "openai/gpt-6.1-sol")["permission"]["bash"]
+        self.assertEqual(list(bash), ["*", "ping -c", "ping -c *", "dig", "dig *", "*>*"])
+        self.assertEqual((bash["*"], bash["dig *"], bash["*>*"]), ("deny", "allow", "deny"))
+        self.assertEqual(opencode.config_for(Task(prompt="x"), "openai/gpt-6.1-sol")["permission"]["bash"], "deny")
+
     def test_a_named_skill_that_cannot_be_found_refuses(self):
         t = Task(prompt="x", workdir=tempfile.mkdtemp(), tools=ToolPolicy(skill_names=["nope-xyz"]))
         found, why = opencode.find_skills(t)
