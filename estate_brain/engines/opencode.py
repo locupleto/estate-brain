@@ -278,6 +278,11 @@ def config_for(task: Task, model: str, tiers: dict | None = None,
             agents[n]["model"] = sub_model
     if agents:
         cfg["agent"] = agents
+    if t.web:
+        # An isolated run reads no user config, and OpenCode asks which search
+        # provider to use on the first websearch call - a question a headless
+        # run cannot answer, so the turn was cancelled (2026-12-12, FRIDAY).
+        cfg["websearch"] = {"provider": "exa"}
     if provider:
         cfg["provider"] = provider
     return cfg

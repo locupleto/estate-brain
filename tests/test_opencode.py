@@ -124,6 +124,12 @@ class OpencodeBotTurnTest(unittest.TestCase):
         self.assertEqual(cfg["agent"]["scout"]["model"], "openai/gpt-6.1-terra")
         self.assertNotIn("model", opencode.config_for(t, "openai/gpt-6.1-sol")["agent"]["scout"])
 
+    def test_web_access_names_the_search_provider_so_no_question_is_asked(self):
+        web = opencode.config_for(Task(prompt="x", tools=ToolPolicy(web=True)), "openai/gpt-6.1-sol")
+        self.assertEqual(web["websearch"], {"provider": "exa"})
+        self.assertEqual(web["permission"]["websearch"], "allow")
+        self.assertNotIn("websearch", opencode.config_for(Task(prompt="x"), "openai/gpt-6.1-sol"))
+
     def test_the_catalogue_is_refreshed_when_stale_and_kept_when_the_fetch_fails(self):
         path = os.path.join(self.home, "opencode-models.json")
         old = time.time() - 3 * 24 * 3600
