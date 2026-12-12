@@ -178,3 +178,13 @@ limit lost.
 ```bash
 python3 -m unittest discover -s tests
 ```
+
+## Named skills (v0.1.18)
+
+A permissions file may grant single skills with Claude Code's own rule,
+`Skill(<name>)`, instead of all of them (`Skill`). The claude-code engine
+passes the rule through. The opencode engine looks each name up where
+Claude Code would (`<workdir>/.claude/skills/<name>`, then
+`~/.claude/skills/<name>`), copies it into the run's private OpenCode skill
+directory, and allows exactly those names; every other skill stays denied.
+A name that cannot be found refuses the task rather than running without it.

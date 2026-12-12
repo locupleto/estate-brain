@@ -36,6 +36,9 @@ class ToolPolicy:
     # is not allowed whole; its spec still goes in mcp_servers.
     mcp_allow: list[str] = field(default_factory=list)
     skills: bool = False
+    # Named skills only ("Skill(name)" rules): the engine makes exactly these
+    # available and no others. Ignored when `skills` allows them all.
+    skill_names: list[str] = field(default_factory=list)
     # name -> {"description", "prompt", "tier", "effort"?, "web": bool, "mcp": [server, ...]}
     subagents: dict[str, dict] = field(default_factory=dict)
 

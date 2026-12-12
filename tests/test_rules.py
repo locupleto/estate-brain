@@ -45,6 +45,18 @@ class RoundTripTest(unittest.TestCase):
         self.assertIn("Bash", allow)
         self.assertIn("Edit", allow)
 
+    def test_named_skills_translate_and_round_trip(self):
+        rules = {"permissions": {"allow": ["Read", "Glob", "Grep", "Skill(infrastructure-ssh)",
+                                           "Skill(network-diagnostics)"], "deny": ["Bash"]}}
+        pol = policy_from(rules)
+        self.assertFalse(pol.skills)
+        self.assertEqual(pol.skill_names, ["infrastructure-ssh", "network-diagnostics"])
+        settings = claude_code.settings_for(Task(prompt="x", tools=pol))
+        self.assertIn("Skill(infrastructure-ssh)", settings["permissions"]["allow"])
+        self.assertEqual(roundtrip_problems(rules, pol, settings), [])
+        with self.assertRaises(PolicyError):
+            policy_from({"permissions": {"allow": ["Skill(../etc)"]}})
+
     def test_librarian_tool_level_grant(self):
         pol = policy_from(load_rules(FIX / "second-brain__bot_permissions_LIBRARIAN.json", PROJECT), MCP)
         self.assertEqual(pol.mcp_allow, ["ai-search.search_x"])

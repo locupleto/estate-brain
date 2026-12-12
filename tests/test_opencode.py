@@ -124,6 +124,26 @@ class OpencodeBotTurnTest(unittest.TestCase):
         self.assertEqual(cfg["agent"]["scout"]["model"], "openai/gpt-6.1-terra")
         self.assertNotIn("model", opencode.config_for(t, "openai/gpt-6.1-sol")["agent"]["scout"])
 
+    def test_named_skills_are_copied_into_the_run_and_only_they_are_allowed(self):
+        root = tempfile.mkdtemp()
+        os.makedirs(os.path.join(root, ".claude", "skills", "infra", "references"))
+        open(os.path.join(root, ".claude", "skills", "infra", "SKILL.md"), "w").write("---\nname: infra\n---\n")
+        open(os.path.join(root, ".claude", "skills", "infra", "references", "a.md"), "w").write("x")
+        t = Task(prompt="x", workdir=root, tools=ToolPolicy(skill_names=["infra"]))
+        self.assertEqual(opencode.config_for(t, "openai/gpt-6.1-sol")["permission"]["skill"],
+                         {"*": "deny", "infra": "allow"})
+        home = tempfile.mkdtemp()
+        opencode.env_for(t, "openai/gpt-6.1-sol", home)
+        self.assertTrue(os.path.isfile(os.path.join(home, "config", "opencode", "skills", "infra", "references", "a.md")))
+        none = Task(prompt="x", workdir=root, tools=ToolPolicy())
+        self.assertEqual(opencode.config_for(none, "openai/gpt-6.1-sol")["permission"]["skill"], "deny")
+
+    def test_a_named_skill_that_cannot_be_found_refuses(self):
+        t = Task(prompt="x", workdir=tempfile.mkdtemp(), tools=ToolPolicy(skill_names=["nope-xyz"]))
+        found, why = opencode.find_skills(t)
+        self.assertEqual(found, {})
+        self.assertIn("skills not found: nope-xyz", why)
+
     def test_web_access_names_the_search_provider_so_no_question_is_asked(self):
         web = opencode.config_for(Task(prompt="x", tools=ToolPolicy(web=True)), "openai/gpt-6.1-sol")
         self.assertEqual(web["websearch"], {"provider": "exa"})

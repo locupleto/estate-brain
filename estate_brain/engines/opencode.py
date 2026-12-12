@@ -27,8 +27,12 @@ What a bot turn needs beyond that (2026-11-01):
 - a profile with `base_url` serves its own OpenAI-compatible provider (a
   local oMLX server): the provider block is written into the config, the
   key passed through a variable it reads, and the catalogue check skipped.
+- named skills (`Skill(name)` rules, ToolPolicy.skill_names) are looked up
+  where Claude Code finds them (workspace .claude/skills, then
+  ~/.claude/skills), copied into the run's own OpenCode skill directory and
+  allowed by name; a name that cannot be found refuses the task (2026-12-12).
 Not carried over: the workspace's Claude Code hooks (telemetry only today),
-its Claude Code skills, and `effort`.
+skills the fence does not name, and `effort`.
 """
 
 from __future__ import annotations
@@ -245,7 +249,12 @@ def config_for(task: Task, model: str, tiers: dict | None = None,
     perm["external_directory"] = ext
     perm["bash"] = "allow" if t.shell else "deny"
     perm["webfetch"] = perm["websearch"] = "allow" if t.web else "deny"
-    perm["skill"] = "allow" if t.skills else "deny"
+    if t.skills:
+        perm["skill"] = "allow"
+    elif t.skill_names:
+        perm["skill"] = {"*": "deny", **{n: "allow" for n in t.skill_names}}
+    else:
+        perm["skill"] = "deny"
     perm["task"] = "allow" if t.subagents else "deny"
     narrowed = {a.partition(".")[0] for a in t.mcp_allow}
     for s in t.mcp_servers:
@@ -300,12 +309,51 @@ def env_for(task: Task, model: str, home: str, catalogue: str | None = None,
                 "XDG_CACHE_HOME": os.path.join(home, "cache"),
                 "OPENCODE_CONFIG_CONTENT": json.dumps(config_for(task, model, tiers, provider))})
     env.update(extra or {})
+    install_skills(task, home)
     for f in _ISOLATION_FLAGS:
         env[f] = "1"
     # The isolated run may not fetch a catalogue: hand it the engine's copy.
     if catalogue:
         env["OPENCODE_MODELS_PATH"] = catalogue
     return env
+
+
+def _skill_roots(task: Task) -> list[str]:
+    roots = []
+    if task.workdir:
+        roots.append(os.path.join(task.workdir, ".claude", "skills"))
+    roots.append(os.path.expanduser("~/.claude/skills"))
+    return roots
+
+
+def find_skills(task: Task) -> tuple[dict[str, str], str | None]:
+    """The named skills' directories, looked up where Claude Code finds them
+    (the workspace's .claude/skills, then the user's). A name that cannot be
+    found refuses the task: the fence names it, so silently dropping it would
+    run the turn without what the caller asked for."""
+    found, missing = {}, []
+    for n in task.tools.skill_names:
+        for root in _skill_roots(task):
+            d = os.path.join(root, n)
+            if os.path.isfile(os.path.join(d, "SKILL.md")):
+                found[n] = os.path.realpath(d)
+                break
+        else:
+            missing.append(n)
+    if missing:
+        return found, f"skills not found: {', '.join(missing)} (looked in {', '.join(_skill_roots(task))})"
+    return found, None
+
+
+def install_skills(task: Task, home: str) -> None:
+    """Copy the named skills into the run's own OpenCode skill directory -
+    the one place an isolated run still reads skills from, so the run sees
+    exactly these and nothing else."""
+    found, _ = find_skills(task)
+    for n, src in found.items():
+        dst = os.path.join(home, "config", "opencode", "skills", n)
+        if not os.path.exists(dst):
+            shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".git", "__pycache__"))
 
 
 def neutral_tool_name(name: str, servers) -> str:
@@ -420,6 +468,8 @@ def run(task: Task, model: str | None = None, profile: dict | None = None) -> Re
         cat = _catalogue(catalogue)
         why = check_model(model, cat)
         keyvars, why_key = key_env(model, profile, cat)
+    if not why and not why_key:
+        why = find_skills(task)[1]
     if why or why_key:
         return Result(engine=NAME, model=model, error=why or why_key)
     env_kw = {"catalogue": catalogue, "extra": keyvars, "tiers": (profile or {}).get("tiers"),

@@ -45,7 +45,7 @@ def builtins_allowed(task: Task) -> bool:
     """Does the fence allow any of Claude Code's own (non-MCP) tools?"""
     t = task.tools
     return bool(t.files or t.read_paths or t.write_paths or t.write_files or t.web or t.shell
-                or t.skills or t.subagents)
+                or t.skills or t.skill_names or t.subagents)
 
 
 def neutral_tool_name(name: str) -> str:
@@ -81,6 +81,8 @@ def settings_for(task: Task) -> dict:
         allow += ["WebSearch", "WebFetch"]
     if t.skills:
         allow.append("Skill")
+    else:
+        allow += [f"Skill({n})" for n in t.skill_names]
     if t.subagents:
         allow += ["Task", "Agent"]
     narrowed = {a.partition(".")[0] for a in t.mcp_allow}

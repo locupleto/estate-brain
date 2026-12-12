@@ -16,6 +16,8 @@ are mounted: the rest could never be called anyway.
 
 from __future__ import annotations
 
+import re
+
 import json
 from pathlib import Path
 
@@ -35,6 +37,9 @@ def load_rules(path: str | Path, project_dir: str | Path | None = None) -> dict:
     if project_dir is not None:
         text = text.replace("{{PROJECT_DIR}}", str(project_dir))
     return json.loads(text)
+
+
+_SKILL_NAME = re.compile(r"[a-z0-9][a-z0-9_-]*(:[a-z0-9][a-z0-9_-]*)?")
 
 
 def _scoped(rule: str) -> tuple[str, str] | None:
@@ -116,6 +121,12 @@ def policy_from(rules: dict, mcp_config: str | Path | None = None,
             pol.shell = True
         elif rule == "Skill":
             pol.skills = True
+        elif rule.startswith("Skill(") and rule.endswith(")"):
+            name = rule[6:-1]
+            if not _SKILL_NAME.fullmatch(name):
+                raise PolicyError(f"rule {rule!r}: not a skill name")
+            if name not in pol.skill_names:
+                pol.skill_names.append(name)
         elif rule in ("Agent", "Task"):
             if not agents:
                 raise PolicyError(f"{rule!r} is allowed but no subagents are defined")
