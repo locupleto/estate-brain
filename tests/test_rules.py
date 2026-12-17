@@ -45,6 +45,18 @@ class RoundTripTest(unittest.TestCase):
         self.assertIn("Bash", allow)
         self.assertIn("Edit", allow)
 
+    def test_read_only_fence_with_outright_denies(self):
+        rules = load_rules(FIX / "the-armory__permissions-attention-turn.json", PROJECT)
+        pol = policy_from(rules, MCP)
+        self.assertEqual(pol.deny_tools, ["Write", "Edit", "NotebookEdit", "Agent", "Task", "Skill"])
+        self.assertFalse(pol.write_paths or pol.shell or pol.web or pol.skills)
+        deny = claude_code.settings_for(Task(prompt="x", tools=pol))["permissions"]["deny"]
+        for d in pol.deny_tools:
+            self.assertIn(d, deny)
+        perm = opencode.config_for(Task(prompt="x", tools=pol), "m")["permission"]
+        self.assertEqual(perm["edit"], {"*": "deny"})
+        self.assertEqual((perm["task"], perm["skill"], perm["bash"]), ("deny", "deny", "deny"))
+
     def test_named_skills_translate_and_round_trip(self):
         rules = {"permissions": {"allow": ["Read", "Glob", "Grep", "Skill(infrastructure-ssh)",
                                            "Skill(network-diagnostics)"], "deny": ["Bash"]}}
@@ -114,6 +126,11 @@ class RoundTripTest(unittest.TestCase):
             {"allow": ["Bash"], "deny": ["Bash"]},
             {"allow": ["Read", "Glob", "Grep"], "deny": ["Read"]},
             {"allow": [], "ask": ["Bash"]},
+            {"allow": ["Edit", "Write"], "deny": ["Write"]},
+            {"allow": ["Edit(//w/**)", "Write(//w/**)"], "deny": ["Edit"]},
+            {"allow": ["Skill"], "deny": ["Skill"]},
+            {"allow": ["Skill(foo)"], "deny": ["Skill"]},
+            {"allow": ["Read", "Glob", "Grep"], "deny": ["Glob"]},
         ]
         for perms in bad:
             with self.subTest(perms):

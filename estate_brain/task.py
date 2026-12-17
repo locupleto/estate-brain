@@ -45,6 +45,12 @@ class ToolPolicy:
     shell_commands: list[str] = field(default_factory=list)
     # name -> {"description", "prompt", "tier", "effort"?, "web": bool, "mcp": [server, ...]}
     subagents: dict[str, dict] = field(default_factory=dict)
+    # Built-in tools the fence denies OUTRIGHT, beyond what it merely leaves
+    # out ("Write", "Edit", "NotebookEdit", "Agent", "Task", "Skill"). An
+    # engine that loads workspace settings must deny these explicitly so no
+    # project or local settings file can grant them; one that denies every
+    # unlisted tool already honours them.
+    deny_tools: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

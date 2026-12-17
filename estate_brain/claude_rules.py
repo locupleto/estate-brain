@@ -25,6 +25,9 @@ from .task import ToolPolicy
 
 _READ = ("Read", "Glob", "Grep")
 _WEB = ("WebSearch", "WebFetch")
+# Built-in tools a fence may deny outright. Each is refused when the same
+# document grants it (the deny would cancel the grant in Claude Code).
+_DENIABLE = ("Write", "Edit", "NotebookEdit", "Agent", "Task", "Skill")
 _TIER_OF = {"haiku": "fast", "sonnet": "standard", "opus": "deep", "fable": "deep"}
 
 
@@ -192,6 +195,15 @@ def policy_from(rules: dict, mcp_config: str | Path | None = None,
         elif rule.startswith("mcp__"):
             srv, _, tool = rule[5:].partition("__")
             pol.mcp_deny.append(f"{srv}.{tool}" if tool else srv)
+        elif rule in _DENIABLE:
+            if rule in ("Write", "Edit", "NotebookEdit") and (pol.write_paths or pol.write_files):
+                raise PolicyError(f"{rule} is denied while writes are allowed")
+            if rule in ("Agent", "Task") and ({"Agent", "Task"} & seen):
+                raise PolicyError(f"{rule} is both allowed and denied")
+            if rule == "Skill" and (pol.skills or pol.skill_names):
+                raise PolicyError("Skill is denied while skills are allowed")
+            if rule not in pol.deny_tools:
+                pol.deny_tools.append(rule)
         else:
             raise PolicyError(f"cannot translate deny rule {rule!r}")
     if agents:

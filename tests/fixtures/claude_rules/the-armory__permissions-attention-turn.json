@@ -1,0 +1,24 @@
+{
+  "_comment": "Permission surface for the Sentinel ATTENTION turn (judge pending events, pick the door). That prompt carries untrusted text (calendar titles, repo-derived event messages, ambient chat history, crew dispatches the wrapper injects), so the turn is READ-ONLY by design (Urban's ruling, review 2026-11-09, option a): Read/Glob/Grep scoped to the workspace and ~/Public, nothing that writes, executes or reaches the network, and no MCP servers at all (pair with config/mcp-none.json + --strict-mcp-config; every estate MCP server either has side effects or reaches the outside). Any side effect the turn wants goes through the structured ACTION line, which the runner executes via execute_autonomous with grants, confirmation and audit. The deny list is belt and braces: a deny in --settings wins over any allow in the workspace's own settings files.",
+  "permissions": {
+    "allow": [
+      "Read(/{{PROJECT_DIR}}/**)",
+      "Glob(/{{PROJECT_DIR}}/**)",
+      "Grep(/{{PROJECT_DIR}}/**)",
+      "Read(//Users/urban/Public/**)",
+      "Glob(//Users/urban/Public/**)",
+      "Grep(//Users/urban/Public/**)"
+    ],
+    "deny": [
+      "Bash",
+      "Write",
+      "Edit",
+      "NotebookEdit",
+      "WebFetch",
+      "WebSearch",
+      "Agent",
+      "Task",
+      "Skill"
+    ]
+  }
+}

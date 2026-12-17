@@ -107,6 +107,7 @@ def settings_for(task: Task) -> dict:
         deny.append("Bash")
     if not t.web:
         deny += ["WebSearch", "WebFetch"]
+    deny += [d for d in t.deny_tools if d not in deny]
     out = {"permissions": {"allow": allow, "deny": deny}}
     if task.persist:
         keep = _user_cleanup_days()
