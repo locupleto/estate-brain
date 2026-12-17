@@ -200,3 +200,12 @@ and redirects are all refused. Claude Code cannot enforce such a list (a
 bare `Bash` deny cancels the scoped allows, and without it every command
 runs), so the claude-code engine refuses the task, and a document that
 both lists commands and denies bare `Bash` is refused as contradictory.
+
+## Outright denies of built-in tools (v0.1.20)
+
+A permission file may deny `Write`, `Edit`, `NotebookEdit`, `Agent`, `Task`
+or `Skill` outright (a read-only fence's belt and braces). The translator
+keeps them as `ToolPolicy.deny_tools` and refuses a document that both
+grants and denies the same tool. The claude-code engine writes them back as
+deny rules, so a workspace settings file cannot widen the fence; the
+opencode engine already denies every tool the fence does not grant.
