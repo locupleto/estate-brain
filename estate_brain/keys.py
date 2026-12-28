@@ -42,7 +42,8 @@ def keyring(name: str) -> str | None:
         if time.monotonic() - _keys["at"] > KEY_TTL_S:
             try:
                 req = urllib.request.Request(base + "/api/keyring/values",
-                                             headers={"X-Brain-Host": socket.gethostname().split(".")[0]})
+                                             headers={"X-Brain-Host": socket.gethostname().split(".")[0],
+                                                      **registry.armory_pass("model-layer")})
                 with urllib.request.urlopen(req, timeout=3) as r:
                     vals = json.load(r)
                 _keys.update(at=time.monotonic(), values=vals if isinstance(vals, dict) else {})

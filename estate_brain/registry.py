@@ -78,9 +78,20 @@ def _write_cache(c: dict) -> None:
         pass
 
 
+def armory_pass(program: str) -> dict:
+    """The header that tells the Armory who is calling (the-armory/config/passes.yaml); {} without a pass."""
+    try:
+        with open(os.path.expanduser(f"~/.config/armory/passes/{program}")) as f:
+            name, _, value = f.read().strip().partition(": ")
+        return {name: value} if value else {}
+    except OSError:
+        return {}
+
+
 def fetch(base: str) -> dict:
     req = urllib.request.Request(base + "/api/brains/registry", headers={
-        "X-Brain-Host": socket.gethostname().split(".")[0], "Accept": "application/json"})
+        "X-Brain-Host": socket.gethostname().split(".")[0], "Accept": "application/json",
+        **armory_pass("model-layer")})
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
         doc = json.load(r)
     if not isinstance(doc, dict) or "profiles" not in doc:
