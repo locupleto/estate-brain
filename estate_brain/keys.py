@@ -18,7 +18,7 @@ import time
 import urllib.request
 
 KEY_TTL_S = 300.0
-_keys: dict = {"at": 0.0, "values": {}}
+_keys: dict = {"at": float("-inf"), "values": {}}
 _lock = threading.Lock()
 _resolver = None
 
