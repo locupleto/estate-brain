@@ -33,3 +33,14 @@ def test_pass_is_sent(monkeypatch, tmp_path):
 
 def test_no_pass_file(monkeypatch, tmp_path):
     assert _calls(monkeypatch, tmp_path, False) == [None, None]
+
+
+def test_keys_are_fetched_right_after_a_restart():
+    """The clock counts from boot: a start value of 0 hid the keys for the first five minutes."""
+    import subprocess
+    import sys
+    code = ("import io, time, urllib.request as u; time.monotonic = lambda: 10.0\n"
+            "from estate_brain import keys, registry; registry.url = lambda: 'http://armory.test'\n"
+            "u.urlopen = lambda req, timeout: io.BytesIO(b'{\"openai_api_key\": \"k\"}')\n"
+            "assert keys.keyring('openai_api_key') == 'k'")
+    subprocess.run([sys.executable, "-c", code], check=True)
